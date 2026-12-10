@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v0.3.0 — 2026-12-10
+
+**Migration:** none. Nodes already marked running in an existing
+`dag.json` have no recorded owner and are left as they are.
+
+- **A node left running by a crash is reclaimed.** Setting a node running
+  records the owning process id (`owner_pid`). `run_ready` marks a running
+  node failed when that process has exited, and lists it under
+  `reclaimed`. The node is not re-run, because the seat may already have
+  written something; retry it by hand if you want it again.
+- **Stopping a desk moves its nodes on.** When a desk quiet or dismiss
+  kills a direct seat, the node that seat was running is marked failed
+  ("seat killed by desk stop") instead of staying running. The kill result
+  lists these under `nodes_failed`.
+- **Panel:** opens again after its window is closed from Hyprland, and
+  maximizes above floating windows.
+
 ## v0.2.1 — 2026-10-13
 
 **Migration:** none. **Breaking:** the observer and panel no longer have desk
