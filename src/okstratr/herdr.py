@@ -1646,7 +1646,8 @@ def run_ready(
     """
     use_dry = dry_run_enabled(dry_run)
     lim = max(0, int(limit))
-    g = dag.default_dag()
+    g = dag.default_dag(force_reload=True)
+    reclaimed = g.reclaim_orphans(save=True)
     g.refresh_ready(save=True)
 
     def _ready_list() -> list:
@@ -1685,6 +1686,7 @@ def run_ready(
         "ok": all(r.get("ok") for r in results) if results else True,
         "dry_run": use_dry,
         "limit": lim,
+        "reclaimed": reclaimed,
         "ready_before": [n.id for n in ready_before],
         "ran": [r.get("node_id") for r in results],
         "results": results,

@@ -135,7 +135,30 @@ def kill_for_desk(desk_id: str | None = None, *, thread_id: str | None = None) -
         result["key"] = key
         result["node_id"] = rec.node_id
         killed.append(result)
-    return {"ok": True, "killed": killed, "count": len(killed)}
+    stopped = _fail_running_nodes(
+        sorted({str(r["node_id"]) for r in killed if r.get("ok") and r.get("node_id")})
+    )
+    return {"ok": True, "killed": killed, "count": len(killed), "nodes_failed": stopped}
+
+
+def _fail_running_nodes(node_ids: list[str]) -> list[str]:
+    """Mark DAG nodes failed whose seat was killed while they were running."""
+    if not node_ids:
+        return []
+    from ..dag import default_dag
+
+    g = default_dag(force_reload=True)
+    failed: list[str] = []
+    for node_id in node_ids:
+        node = g.nodes.get(node_id)
+        if node is None or node.state != "running":
+            continue
+        g.set_state(node_id, "failed", save=False)
+        node.notes = "seat killed by desk stop"
+        failed.append(node_id)
+    if failed:
+        g.save()
+    return failed
 
 
 def seat_log_dir() -> Path:

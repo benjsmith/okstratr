@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from time import time
@@ -30,6 +32,8 @@ class Node:
     """Pin this seat to a harness id (multi-harness fan-out)."""
     prefer_model: str | None = None
     """Pin this seat to a model id for the preferred harness."""
+    owner_pid: int | None = None
+    """Process that set the node running. Cleared when it leaves running."""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -56,7 +60,25 @@ class Node:
             role=str(data["role"]) if data.get("role") else None,
             prefer_harness=str(prefer_harness).strip().lower() if prefer_harness else None,
             prefer_model=str(prefer_model).strip() if prefer_model else None,
+            owner_pid=_int_or_none(data.get("owner_pid")),
         )
+
+
+def _int_or_none(raw: Any) -> int | None:
+    try:
+        return int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError as e:
+        return e.errno == errno.EPERM
+    return True
 
 
 class CycleError(ValueError):
@@ -140,6 +162,7 @@ class Dag:
             role=role,
             prefer_harness=(prefer_harness or "").strip().lower() or None,
             prefer_model=(prefer_model or "").strip() or None,
+            owner_pid=os.getpid() if initial == "running" else None,
         )
         self.nodes[node_id] = n
         self.refresh_ready(save=False)
@@ -168,11 +191,38 @@ class Dag:
         if n is None:
             raise KeyError(f"unknown node: {node_id}")
         n.state = state
+        n.owner_pid = os.getpid() if state == "running" else None
         n.updated_at = time()
         self.refresh_ready(save=False)
         if save:
             self.save()
         return n
+
+    def reclaim_orphans(self, *, save: bool = True) -> list[str]:
+        """Fail running nodes whose owner process has exited.
+
+        A node is left running when the process seating it dies before it
+        records an outcome. It is marked failed, not re-run, because the
+        seat may already have had side effects. Nodes with no recorded
+        owner are left alone.
+        """
+        reclaimed: list[str] = []
+        for n in self.nodes.values():
+            pid = n.owner_pid
+            if n.state != "running" or pid is None or pid == os.getpid():
+                continue
+            if _pid_alive(pid):
+                continue
+            n.state = "failed"
+            n.owner_pid = None
+            n.notes = f"owner process {pid} exited while running; reclaimed"
+            n.updated_at = time()
+            reclaimed.append(n.id)
+        if reclaimed:
+            self.refresh_ready(save=False)
+            if save:
+                self.save()
+        return reclaimed
 
     def mark_done(self, node_id: str, *, notes: str | None = None, save: bool = True) -> Node:
         n = self.set_state(node_id, "done", save=False)
