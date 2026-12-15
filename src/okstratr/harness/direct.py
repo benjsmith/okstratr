@@ -343,6 +343,7 @@ def run_direct(
                 rc = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 procs.kill_pid(proc.pid)
+                _audit_exit(req, seat, proc.pid, log_path, rc=None, outcome="timeout")
                 return {
                     "ok": False,
                     "adapter": "direct",
@@ -363,6 +364,7 @@ def run_direct(
             finally:
                 procs.unregister_pid(proc.pid)
 
+            _audit_exit(req, seat, proc.pid, log_path, rc=rc, outcome="exit")
             stdout_tail = _tail(log_path, 4000)
             ok = rc == 0
             return {
@@ -397,6 +399,37 @@ def run_direct(
             "herdr_labels": labels,
             "labels": labels,
         }
+
+
+def _audit_exit(
+    req: SeatRequest,
+    seat: SeatResult,
+    pid: int,
+    log_path: Path,
+    *,
+    rc: int | None,
+    outcome: str,
+) -> None:
+    """Record how a headless seat ended, next to its ``direct.spawn`` record.
+
+    The harness's own tool calls are invisible to okstratr, so the start and
+    the end of the run are what a later attempt can check before redoing it.
+    """
+    try:
+        from okstratr import ops_audit
+
+        ops_audit.append(
+            "direct.exit",
+            kind="process",
+            path=str(log_path),
+            node_id=req.node_id,
+            harness_id=seat.harness_id,
+            pid=pid,
+            rc=rc,
+            outcome=outcome,
+        )
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def kill_direct_for_desk(desk_id: str | None = None, *, thread_id: str | None = None) -> dict[str, Any]:

@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+from datetime import datetime, timezone
 from time import sleep, time
 from pathlib import Path
 from typing import Any
@@ -790,6 +791,50 @@ def _node_prompt(node: dag.Node) -> str:
     return " — ".join(parts)
 
 
+def earlier_seats_note(node_id: str) -> str:
+    """Prompt text listing the headless seats already run for this node.
+
+    Their tool calls were not logged, so a new seat could repeat work that
+    is already done. The note tells it to read their logs and check the
+    workspace first. Empty when the node has never been seated.
+    """
+    from . import ops_audit
+
+    seats = ops_audit.seat_history(node_id)
+    if not seats:
+        return ""
+    lines = [
+        "",
+        "",
+        "Earlier attempts at this task ran as separate agent runs. Their "
+        "individual steps were not logged, so some of the work may already "
+        "be done:",
+    ]
+    for seat in seats:
+        try:
+            when = datetime.fromtimestamp(float(seat.get("ts") or 0), tz=timezone.utc)
+            when_s = when.strftime("%Y-%m-%d %H:%M UTC")
+        except (TypeError, ValueError, OverflowError, OSError):
+            when_s = "unknown time"
+        outcome = seat.get("outcome")
+        if outcome == "exit":
+            ended = f"exit code {seat.get('rc')}"
+        elif outcome == "timeout":
+            ended = "stopped at the time limit"
+        else:
+            ended = "no recorded end (it stopped mid-run)"
+        lines.append(
+            f"- {when_s}, {seat.get('harness_id') or 'harness'}: {ended}; "
+            f"log {seat.get('log_path') or 'not recorded'}"
+        )
+    lines.append(
+        "Before you redo any step, read those logs and check the workspace "
+        "for what they changed. Do not repeat a step whose effect is "
+        "already there; say which steps you skipped and why."
+    )
+    return "\n".join(lines)
+
+
 def re_sub_safe(s: str, max_len: int = AGENT_ID_MAX) -> str:
     """Filesystem-ish slug (legacy helper; prefer _herdr_token for agent names)."""
     out = []
@@ -1553,7 +1598,7 @@ def run_one(
                     thread_id=ctx.get("thread_id"),
                     prefer_harness=prefer_h,
                     prefer_model=prefer_m,
-                    objective=_node_prompt(node),
+                    objective=_node_prompt(node) + earlier_seats_note(node.id),
                     effort=effort_f,
                     rung=rung,
                 )

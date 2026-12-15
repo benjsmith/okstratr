@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## v0.4.0 — 2026-12-15
+
+**Migration:** none. Seats started before this version have no recorded
+end, so they show as "no recorded end" in the note below.
+
+- **A seat's end is logged next to its start.** okstratr runs a worker by
+  starting a harness CLI headless (`grok`, `claude -p`, `codex exec` ...).
+  It cannot see that harness's own tool calls, so it already logged each
+  start (`direct.spawn` in `ops_audit.jsonl`). It now also logs how the run
+  ended (`direct.exit`: exit code, or `timeout`).
+- **A node run again is told what earlier runs did.** When a node that was
+  seated before is seated again, its prompt lists the earlier runs, how
+  each ended, and its log, and asks the worker to check those logs and the
+  workspace before redoing a step. A node reclaimed after a crash names its
+  last seat's log in its notes when that seat has no recorded end.
+- If you need every tool call logged and safe to retry, run the work on a
+  host that runs the tools itself, such as Switch Bay with an API provider.
+
 ## v0.3.0 — 2026-12-10
 
 **Migration:** none. Nodes already marked running in an existing
