@@ -98,6 +98,40 @@ with the prompt replaced by `<prompt>`, and how the run ended
 path). So a node run a second time can repeat work the first run already
 did.
 
+Claude Code and Codex seats are started like this:
+
+- Claude Code: `claude --print --model <alias> --effort <level>
+  --permission-mode acceptEdits -- <prompt>`. The prompt follows `--` so
+  the list-valued flags before it cannot take it. Models are the aliases
+  `haiku`, `sonnet` and `opus`, which the CLI resolves to the current model
+  of each tier. Saved ids from retired models (for example
+  `claude-sonnet-4-20250514`) are mapped to the alias of the same tier.
+  `--effort` takes `low`, `medium`, `high`, `xhigh` or `max`; the worker's
+  effort setting is mapped onto these. When web egress is off, `WebSearch`
+  and `WebFetch` are disallowed.
+- Codex: `codex exec --sandbox workspace-write --skip-git-repo-check
+  --profile okstratr-<effort>[-noweb] <prompt>`. okstratr writes that
+  profile (`okstratr-<effort>.config.toml`, with `model_reasoning_effort`
+  and, when web egress is off, `web_search = "disabled"`) under
+  `$CODEX_HOME` (default `~/.codex`) before the run, and passes no `-c`
+  keys. If the profile cannot be written, the run starts without it. Codex
+  has no model pinned; its seats use the CLI's default unless the config
+  sets one.
+- Per-harness settings in `harnesses.toml`: `permission_mode` for Claude
+  Code (`acceptEdits`, `auto`, `manual`, `plan`, `dontAsk`,
+  `bypassPermissions`), `sandbox` for Codex (`read-only`,
+  `workspace-write`, `danger-full-access`) and `reasoning` for the effort.
+  An invalid value is an error.
+- A worker signs in with the CLI's own login (`claude auth login`,
+  `codex login`). So the run stays on the subscription, okstratr removes
+  `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`,
+  `CLAUDE_CODE_USE_VERTEX` and `CLAUDE_CODE_USE_FOUNDRY` from a Claude Code
+  seat's environment, and `CODEX_API_KEY` and `OPENAI_API_KEY` from a Codex
+  seat's. The seat log lists the names removed, never their values. Set
+  `OKSTRATR_SEAT_API_KEYS=1` to keep them and bill the API. okstratr does
+  not check sign-in itself; a worker that is signed out fails and the exit
+  is logged.
+
 When you seat, retry, or reset a node:
 
 - Check its earlier runs first: `ops_audit.seat_history(node_id)` lists

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from . import registry
@@ -23,8 +26,11 @@ _ARGV: dict[HarnessId, list[str]] = {
         "--prompt-file",
         "{prompt_file}",
     ],
-    "claude": ["{bin}", "--print", "--model", "{model}", "{prompt}"],
-    "codex": ["{bin}", "exec", "--model", "{model}", "{prompt}"],
+    # Claude Code: --disallowed-tools takes a list, so the prompt follows "--".
+    # Permission mode, effort, model and web tools are added in build_argv.
+    "claude": ["{bin}", "--print", "--", "{prompt}"],
+    # Codex: sandbox, git check, model and profile are added in build_argv.
+    "codex": ["{bin}", "exec", "{prompt}"],
     # Direct seats are non-interactive: -p/--print. Provider defaults to google in
     # pi unless --provider or provider/model is set — that caused azure-openai
     # "No API key" when OPENAI_API_KEY was present but argv omitted provider.
@@ -67,6 +73,8 @@ _PI_PROVIDER_ENV: tuple[tuple[str, str], ...] = (
 # Optional model flag injection when template lacks {model} but model is set.
 _MODEL_FLAGS: dict[HarnessId, list[str]] = {
     "grok": ["--model", "{model}"],
+    "claude": ["--model", "{model}"],
+    "codex": ["--model", "{model}"],
     "pi": ["--model", "{model}"],
     "omp": ["--model", "{model}"],
     "opencode": ["--model", "{model}"],
@@ -83,6 +91,181 @@ _DISABLE_WEB_SEARCH: frozenset[HarnessId] = frozenset({"grok"})
 
 # Harnesses that require a prompt file (not bare positional) for non-TTY seats.
 _PROMPT_FILE_HARNESSES: frozenset[HarnessId] = frozenset({"grok"})
+
+
+# ── Claude Code and Codex seats ─────────────────────────────────────────
+# Both run headless on the user's own subscription login. Seats must be able
+# to write inside the seat directory, which neither CLI allows by default in
+# print / exec mode.
+
+CLAUDE_PERMISSION_MODES = (
+    "acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan",
+)
+CODEX_SANDBOXES = ("read-only", "workspace-write", "danger-full-access")
+DEFAULT_CLAUDE_PERMISSION_MODE = "acceptEdits"
+DEFAULT_CODEX_SANDBOX = "workspace-write"
+CODEX_PROFILE_PREFIX = "okstratr-"
+
+_EFFORT_LEVELS: dict[str, str] = {
+    "low": "low", "minimal": "low", "min": "low", "none": "low",
+    "trivial": "low", "easy": "low", "fast": "low",
+    "medium": "medium", "med": "medium", "mid": "medium", "normal": "medium",
+    "high": "high", "hard": "high", "difficult": "high",
+    "xhigh": "xhigh", "x-high": "xhigh", "extra-high": "xhigh",
+    "extra_high": "xhigh", "extrahigh": "xhigh", "very-high": "xhigh",
+    "max": "max", "maximum": "max", "ultra": "max",
+}
+
+
+def effort_level(raw: str | None, *, harness_id: HarnessId = "claude") -> str | None:
+    """Map a "reasoning" setting to a level the CLI accepts, or None.
+
+    Claude Code takes low, medium, high, xhigh and max (--effort).
+    Codex takes the same names in model_reasoning_effort, but which of
+    the top levels a model accepts varies, so "max" is capped at "xhigh".
+    Unknown words and "default" / "auto" leave the CLI's own default.
+    """
+    level = _EFFORT_LEVELS.get((raw or "").strip().lower())
+    if level == "max" and harness_id == "codex":
+        return "xhigh"
+    return level
+
+
+# Model ids Anthropic retired (June 2026) or that were never ids. Saved
+# configs from earlier versions still hold them; the aliases resolve to the
+# current model of each tier.
+_CLAUDE_LEGACY_MODELS: dict[str, str] = {
+    "claude-haiku": "haiku",
+    "claude-sonnet": "sonnet",
+    "claude-opus": "opus",
+    "claude-sonnet-4": "sonnet",
+    "claude-opus-4": "opus",
+    "claude-sonnet-4-20250514": "sonnet",
+    "claude-opus-4-20250514": "opus",
+    "claude-opus-4-1-20250805": "opus",
+    "claude-sonnet-4-5-20250929": "sonnet",
+}
+
+
+def normalize_model(harness_id: HarnessId, model: str | None) -> str:
+    """Model id to pass to the CLI. Retired Claude ids become aliases."""
+    m = (model or "").strip()
+    if (harness_id or "").strip().lower() == "claude":
+        return _CLAUDE_LEGACY_MODELS.get(m.lower(), m)
+    return m
+
+
+def _choice(settings: dict | None, keys: tuple[str, ...], allowed: tuple[str, ...],
+            default: str, label: str) -> str:
+    raw = ""
+    for key in keys:
+        raw = str((settings or {}).get(key) or "").strip()
+        if raw:
+            break
+    if not raw:
+        return default
+    for a in allowed:
+        if raw.lower() == a.lower():
+            return a
+    raise ValueError(f"{label} must be one of {', '.join(allowed)} (got {raw!r})")
+
+
+def _claude_flags(settings: dict | None, disable_web: bool) -> list[str]:
+    flags = [
+        "--permission-mode",
+        _choice(settings, ("permission_mode", "permission-mode"),
+                CLAUDE_PERMISSION_MODES, DEFAULT_CLAUDE_PERMISSION_MODE,
+                "claude permission_mode"),
+    ]
+    if disable_web:
+        flags += ["--disallowed-tools", "WebSearch,WebFetch"]
+    return flags
+
+
+def codex_profile(settings: dict | None, disable_web: bool) -> tuple[str, str] | None:
+    """Name and TOML body of the Codex profile a seat needs, or None.
+
+    Codex deprecated -c key=value overrides in 0.175.0 and now accepts
+    only a frozen list of keys. Settings that have no flag of their own
+    (reasoning effort, web search) go in a profile file that --profile
+    layers over the user's config.
+    """
+    s = settings or {}
+    level = effort_level(s.get("reasoning") or s.get("reasoning_effort"),
+                         harness_id="codex")
+    if level is None and not disable_web:
+        return None
+    lines = ["# Written by okstratr for headless Codex seats. Safe to delete."]
+    if level:
+        lines.append(f'model_reasoning_effort = "{level}"')
+    if disable_web:
+        lines.append('web_search = "disabled"')
+    name = f"{CODEX_PROFILE_PREFIX}{level or 'auto'}{'-noweb' if disable_web else ''}"
+    return name, "\n".join(lines) + "\n"
+
+
+def _codex_flags(settings: dict | None, disable_web: bool, *, use_profile: bool) -> list[str]:
+    flags = [
+        "--sandbox",
+        _choice(settings, ("sandbox",), CODEX_SANDBOXES, DEFAULT_CODEX_SANDBOX,
+                "codex sandbox"),
+        "--skip-git-repo-check",
+    ]
+    prof = codex_profile(settings, disable_web) if use_profile else None
+    if prof:
+        flags += ["--profile", prof[0]]
+    return flags
+
+
+def codex_home(environ: Mapping[str, str] | None = None) -> Path:
+    env = os.environ if environ is None else environ
+    raw = (env.get("CODEX_HOME") or "").strip()
+    return Path(raw).expanduser() if raw else Path.home() / ".codex"
+
+
+def ensure_codex_profile(
+    settings: dict | None, disable_web: bool, environ: Mapping[str, str] | None = None,
+) -> bool:
+    """Write the seat's Codex profile under CODEX_HOME. True when none is
+    needed or the file is in place; False when it could not be written."""
+    prof = codex_profile(settings, disable_web)
+    if prof is None:
+        return True
+    name, body = prof
+    path = codex_home(environ) / f"{name}.config.toml"
+    try:
+        if path.is_file() and path.read_text(encoding="utf-8") == body:
+            return True
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(body, encoding="utf-8")
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        return False
+
+
+# Billing is the user's subscription login. These variables would switch the
+# CLI to API billing or to a cloud provider, and the CLIs rank them above the
+# login. OKSTRATR_SEAT_API_KEYS=1 keeps them for users who want that.
+_SEAT_BILLING_VARS: dict[HarnessId, tuple[str, ...]] = {
+    "claude": (
+        "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+    ),
+    "codex": ("OPENAI_API_KEY", "CODEX_API_KEY"),
+}
+
+
+def scrub_seat_env(harness_id: HarnessId, env: dict[str, str]) -> list[str]:
+    """Remove API-billing variables from a Claude Code or Codex seat's env.
+    Returns the names removed."""
+    names = _SEAT_BILLING_VARS.get((harness_id or "").strip().lower(), ())
+    if not names or (env.get("OKSTRATR_SEAT_API_KEYS") or "").strip().lower() in (
+        "1", "true", "yes", "on",
+    ):
+        return []
+    return [n for n in names if env.pop(n, None) is not None]
 
 
 def uses_prompt_file(harness_id: HarnessId) -> bool:
@@ -121,6 +304,9 @@ def _insert_before_prompt(argv: list[str], extra: list[str]) -> list[str]:
         return argv[:idx] + list(extra) + argv[idx:]
     except ValueError:
         pass
+    # A trailing "-- <prompt>" keeps list-valued options from taking the prompt.
+    if len(argv) >= 3 and argv[-2] == "--":
+        return argv[:-2] + list(extra) + argv[-2:]
     # Convention: last element is the prompt for templates that end with {prompt}.
     return argv[:-1] + list(extra) + [argv[-1]]
 
@@ -211,6 +397,7 @@ def build_argv(
     prompt_file: str | None = None,
     provider: str | None = None,
     settings: dict | None = None,
+    codex_profile_ready: bool = True,
 ) -> list[str]:
     """Build argv for a direct CLI seat. Raises FileNotFoundError if not installed.
 
@@ -233,7 +420,7 @@ def build_argv(
             "(positional prompt fails non-TTY: Device not configured)"
         )
     template = list(_ARGV.get(hid) or ["{bin}", "{prompt}"])
-    model_s = (model or "").strip()
+    model_s = normalize_model(hid, model)
     provider_s = (provider or "").strip().lower()
     if hid == "pi":
         provider_s, model_s = infer_pi_provider(
@@ -263,6 +450,11 @@ def build_argv(
     # pi: inject --provider when resolved (unless already in template)
     if hid == "pi" and provider_s and "--provider" not in argv:
         argv = _insert_before_prompt(argv, ["--provider", provider_s])
+    if hid == "claude":
+        argv = _insert_before_prompt(argv, _claude_flags(settings, disable_web_search))
+    elif hid == "codex":
+        argv = _insert_before_prompt(
+            argv, _codex_flags(settings, disable_web_search, use_profile=codex_profile_ready))
     cwd_s = (cwd or "").strip()
     cwd_flag = _CWD_FLAG.get(hid)
     if cwd_s and cwd_flag:
@@ -311,9 +503,13 @@ def effort_flags_for(harness_id: HarnessId, settings: dict | None = None) -> lis
         # grok CLI: --reasoning-effort low|high|… (also exportable via env)
         flags.extend(["--reasoning-effort", reasoning])
     elif hid == "claude":
-        flags.extend(["--thinking", reasoning])
+        level = effort_level(reasoning)
+        if level:
+            flags.extend(["--effort", level])
     elif hid == "codex":
-        flags.extend(["-c", f"reasoning_effort={reasoning}"])
+        # Codex has no effort flag and deprecated -c overrides; the level is
+        # carried by the seat's profile (see codex_profile).
+        pass
     else:
         flags.extend(["--reasoning-effort", reasoning])
     return flags

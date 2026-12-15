@@ -216,6 +216,13 @@ def run_direct(
         prompt_file = _write_prompt_file(
             prompt, node_id=req.node_id, harness_id=seat.harness_id or ""
         )
+    # Codex seats take reasoning effort and the web-search switch from a
+    # profile file, because -c overrides are deprecated.
+    codex_ready = True
+    if (seat.harness_id or "").strip().lower() == "codex":
+        codex_ready = argv_mod.ensure_codex_profile(
+            seat_settings, disable_web, env if env is not None else os.environ
+        )
     try:
         cmd = argv_mod.build_argv(
             seat.harness_id,
@@ -227,6 +234,7 @@ def run_direct(
             disable_web_search=disable_web,
             prompt_file=prompt_file,
             settings=seat_settings,
+            codex_profile_ready=codex_ready,
         )
     except FileNotFoundError as e:
         return {
@@ -279,12 +287,15 @@ def run_direct(
         run_env["OKSTRATR_REASONING_EFFORT"] = str(labels["reasoning"])
     run_env["OKSTRATR_CWD"] = seat_workdir
     _record_ids(run_env)
+    env_removed = argv_mod.scrub_seat_env(seat.harness_id or "", run_env)
     shown = argv_mod.display_command(cmd, prompt=prompt, prompt_file=prompt_file)
 
     t0 = time.time()
     try:
         with log_path.open("w", encoding="utf-8") as logf:
             logf.write(f"# argv: {cmd}\n")
+            if env_removed:
+                logf.write(f"# env removed (subscription login only): {env_removed}\n")
             logf.flush()
             proc = subprocess.Popen(
                 cmd,

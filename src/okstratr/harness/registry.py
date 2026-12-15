@@ -26,8 +26,8 @@ BUILTIN: dict[HarnessId, HarnessDef] = {
         herdr_kind="claude",
         bin_names=("claude", "claude-code"),
         label="Claude Code",
-        default_models=("claude-haiku", "claude-sonnet-4", "claude-opus-4"),
-        notes="Anthropic Claude Code / Herdr claude kind. Prefer haiku for fast dual seats.",
+        default_models=("haiku", "sonnet", "opus"),
+        notes="Anthropic Claude Code / Herdr claude kind. Model aliases track the current model of each tier. Prefer haiku for fast dual seats.",
     ),
     "pi": HarnessDef(
         id="pi",
@@ -42,8 +42,8 @@ BUILTIN: dict[HarnessId, HarnessDef] = {
         herdr_kind="codex",
         bin_names=("codex",),
         label="OpenAI Codex",
-        default_models=("gpt-5", "o3"),
-        notes="OpenAI Codex CLI.",
+        default_models=(),
+        notes="OpenAI Codex CLI. With no model set, Codex uses its own current default.",
     ),
     "omp": HarnessDef(
         id="omp",

@@ -91,6 +91,14 @@ Herdr pane start. Direct `grok` seats use a **positional** prompt (not `--prompt
 Every seat (Herdr + direct) labels with `desk_id` + `thread_id`. Config file:
 `~/.config/okstratr/harnesses.toml`.
 
+Claude Code seats run with `--permission-mode acceptEdits` and Codex seats
+with `--sandbox workspace-write`, so a worker can edit files in its
+workspace. Both can be changed per harness in `harnesses.toml`
+(`permission_mode`, `sandbox`). Seats use the CLI's subscription login:
+API-key and cloud-provider variables are removed from the seat's
+environment unless `OKSTRATR_SEAT_API_KEYS=1` is set. See
+`skills/okstratr/SKILL.md` for the flags each seat gets.
+
 > **Switchbay integration:** hosted proxy + registry SSOT + host_notify are live against Switchbay 0.13.0 (core-skills auto-start). Residual stubs (e.g. live Herdr focus sync) stay in Non-goals.
 
 ### Future workspaces (vision)

@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## v0.6.0 — 2026-12-15
+
+**Migration:** none needed. A saved `harnesses.toml` that names a retired
+Claude model id (`claude-sonnet-4-20250514`, `claude-opus-4-20250514` and
+the like) keeps working: the id is mapped to `sonnet` or `opus` when the
+seat starts. A Claude Code or Codex seat that relied on `ANTHROPIC_API_KEY`,
+`CODEX_API_KEY` or a cloud-provider variable now runs on the CLI's login
+instead; set `OKSTRATR_SEAT_API_KEYS=1` to keep the old behaviour.
+
+- **Claude Code seats use current flags.** The worker's effort is passed as
+  `--effort` (`low` to `max`) instead of `--thinking`, and `--permission-mode
+  acceptEdits` lets it write files. The default models are the aliases
+  `haiku`, `sonnet` and `opus`; the retired dated ids are mapped to them.
+  No `--model` is passed when none is set (it used to pass `--model
+  default`). The prompt follows `--` so `--disallowed-tools` cannot swallow
+  it.
+- **Codex seats write to the workspace and pass no `-c` keys.** `codex exec`
+  gets `--sandbox workspace-write` and `--skip-git-repo-check`. Effort goes
+  in a profile file, `okstratr-<effort>.config.toml` under `$CODEX_HOME`,
+  selected with `--profile`; Codex 0.175 and later reject the old `-c
+  reasoning_effort` key. Codex seats no longer pin a default model.
+- **Web egress off now applies to Claude Code and Codex seats.** Claude
+  Code disallows `WebSearch` and `WebFetch`; the Codex profile sets
+  `web_search = "disabled"`. Before, only Grok seats followed it.
+- **Seats stay on the subscription login.** `ANTHROPIC_API_KEY`,
+  `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`
+  and `CLAUDE_CODE_USE_FOUNDRY` are removed from a Claude Code seat's
+  environment, and `CODEX_API_KEY` and `OPENAI_API_KEY` from a Codex seat's.
+  The seat log lists the names removed.
+- New per-harness settings `permission_mode` and `sandbox`; invalid values
+  are an error.
+
 ## v0.5.0 — 2026-12-15
 
 **Migration:** none. Seats logged by earlier versions have no recorded

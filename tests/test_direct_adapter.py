@@ -30,7 +30,7 @@ def test_build_argv_claude() -> None:
         which=lambda n: f"/bin/{n}" if n == "claude" else None,
     )
     assert cmd[0] == "/bin/claude"
-    assert "claude-sonnet-4" in cmd
+    assert cmd[cmd.index("--model") + 1] == "sonnet"  # retired id becomes its alias
     assert "hello" in cmd
 
 
