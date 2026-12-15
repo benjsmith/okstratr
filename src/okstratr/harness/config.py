@@ -160,8 +160,8 @@ def default_config() -> HarnessConfig:
         preference=["grok", "claude"],
         models={
             "grok": ["grok-4.6", "grok-4"],
-            "claude": ["claude-haiku", "haiku", "claude-sonnet-4", "claude-opus-4"],
-            "codex": ["gpt-5", "o3"],
+            "claude": ["haiku", "sonnet", "opus"],
+            "codex": [],
         },
         harness={
             "grok": PerHarnessSettings(
@@ -171,19 +171,17 @@ def default_config() -> HarnessConfig:
                 settings={"reasoning": "low"},
             ),
             "claude": PerHarnessSettings(
-                models=["claude-haiku", "haiku", "claude-sonnet-4", "claude-opus-4"],
-                default_model="claude-haiku",
+                models=["haiku", "sonnet", "opus"],
+                default_model="haiku",
                 effort={
-                    "trivial": "claude-haiku",
-                    "normal": "claude-sonnet-4",
-                    "hard": "claude-opus-4",
+                    "trivial": "haiku",
+                    "normal": "sonnet",
+                    "hard": "opus",
                 },
             ),
-            "codex": PerHarnessSettings(
-                models=["gpt-5", "o3"],
-                default_model="gpt-5",
-                effort={"trivial": "gpt-5", "normal": "gpt-5", "hard": "o3"},
-            ),
+            # No model pinned: Codex picks its current default, which changes
+            # faster than this file. Set models here to pin one.
+            "codex": PerHarnessSettings(),
         },
         defaults={"adapter": "herdr", "backend": "herdr"},
     )

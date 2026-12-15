@@ -80,7 +80,7 @@ def test_select_by_rung(cfg_dir: Path) -> None:
         round_robin=False,
     )
     assert hard.ok
-    assert hard.model == "claude-opus-4"
+    assert hard.model == "opus"
     assert hard.detail.get("model_select", {}).get("rung") == "hard"
 
     trivial = select.choose_harness(
@@ -89,7 +89,7 @@ def test_select_by_rung(cfg_dir: Path) -> None:
         which=which,
         round_robin=False,
     )
-    assert trivial.model == "claude-haiku"
+    assert trivial.model == "haiku"
 
 
 def test_slash_model_harness_colon() -> None:
