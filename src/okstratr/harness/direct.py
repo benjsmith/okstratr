@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Callable
 
@@ -277,6 +278,8 @@ def run_direct(
         run_env["OKSTRATR_REASONING"] = str(labels["reasoning"])
         run_env["OKSTRATR_REASONING_EFFORT"] = str(labels["reasoning"])
     run_env["OKSTRATR_CWD"] = seat_workdir
+    _record_ids(run_env)
+    shown = argv_mod.display_command(cmd, prompt=prompt, prompt_file=prompt_file)
 
     t0 = time.time()
     try:
@@ -313,6 +316,7 @@ def run_direct(
                     kind="process",
                     path=str(log_path),
                     argv=list(cmd),
+                    command=shown,
                     cwd=seat_workdir,
                     desk_id=labels.get("desk_id"),
                     node_id=req.node_id,
@@ -399,6 +403,31 @@ def run_direct(
             "herdr_labels": labels,
             "labels": labels,
         }
+
+
+# Switch Bay's tool-call record (switchbay.tool_calls.record_env). When
+# okstratr runs inside a Switch Bay run, these name the run, the attempt and
+# the thread. Switch Bay tools a worker calls through Switch Bay's MCP server
+# are then recorded, and a later seat of the same run gets the recorded
+# result instead of running the call again. Only for workers whose CLI has
+# Switch Bay's MCP server in its own config; okstratr does not add it.
+_SB_RUN = "CSWY_RUN_ID"
+_SB_ATTEMPT = "CSWY_ATTEMPT_ID"
+_SB_THREAD = "CSWY_RECORD_THREAD"
+
+
+def _record_ids(run_env: dict[str, str]) -> None:
+    """Give each seat its own attempt id within the Switch Bay run.
+
+    Calls from the same attempt never match each other, so seats that
+    shared one attempt id would all run a call again. Outside a Switch Bay
+    run, stale ids are dropped.
+    """
+    if run_env.get(_SB_RUN) and run_env.get(_SB_THREAD):
+        run_env[_SB_ATTEMPT] = f"seat-{uuid.uuid4().hex[:12]}"
+    else:
+        for key in (_SB_RUN, _SB_ATTEMPT, _SB_THREAD):
+            run_env.pop(key, None)
 
 
 def _audit_exit(

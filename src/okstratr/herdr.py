@@ -823,8 +823,10 @@ def earlier_seats_note(node_id: str) -> str:
             ended = "stopped at the time limit"
         else:
             ended = "no recorded end (it stopped mid-run)"
+        cmd = seat.get("command")
+        started = f" started as `{' '.join(str(a) for a in cmd)}`" if cmd else ""
         lines.append(
-            f"- {when_s}, {seat.get('harness_id') or 'harness'}: {ended}; "
+            f"- {when_s}, {seat.get('harness_id') or 'harness'}{started}: {ended}; "
             f"log {seat.get('log_path') or 'not recorded'}"
         )
     lines.append(

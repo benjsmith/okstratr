@@ -72,6 +72,7 @@ def append(
     rc: int | None = None,
     outcome: str | None = None,
     note: str | None = None,
+    command: list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """Append one metadata-only audit record; return the sealed record."""
     dest = _audit_path()
@@ -108,6 +109,10 @@ def append(
     if note:
         # Never store prompts / file contents — keep note short metadata.
         body["note"] = str(note)[:240]
+    if command:
+        # The command line with the prompt already replaced by a
+        # placeholder (harness.argv.display_command). Never the prompt.
+        body["command"] = [str(a)[:240] for a in command][:64]
     sealed = dict(body)
     sealed["hash"] = _hash_record(prev_hash, body)
     try:
@@ -171,6 +176,7 @@ def seat_history(node_id: str) -> list[dict[str, Any]]:
                 "harness_id": rec.get("harness_id"),
                 "log_path": rec.get("path"),
                 "argv_digest": rec.get("argv_digest"),
+                "command": rec.get("command"),
                 "pid": pid,
                 "outcome": None,
                 "rc": None,

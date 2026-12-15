@@ -88,26 +88,35 @@ token-flow animation while nodes are working/running.
 
 ## Workers and retries
 
-Each worker is a harness CLI run headless (`grok`, `claude -p`,
-`codex exec` ...), often on a subscription. okstratr does not see the tool
-calls inside that run. It logs only the command it started and how the run
-ended (`direct.spawn` and `direct.exit` in `ops_audit.jsonl`, with the
-seat's log path). So a node run a second time can repeat work the first
-run already did.
+Each worker is a harness CLI run headless, often on a subscription:
+Grok (`grok --prompt-file`), Claude Code (`claude --print`), Codex
+(`codex exec`), Pi (`pi -p`), OMP (`omp run`), OpenCode (`opencode run`)
+and Cursor (`cursor-agent agent --print`). okstratr does not see the tool
+calls inside that run. For every harness it logs the command it started,
+with the prompt replaced by `<prompt>`, and how the run ended
+(`direct.spawn` and `direct.exit` in `ops_audit.jsonl`, with the seat's log
+path). So a node run a second time can repeat work the first run already
+did.
 
 When you seat, retry, or reset a node:
 
 - Check its earlier runs first: `ops_audit.seat_history(node_id)` lists
-  each run with its harness, log path and end (`exit` with a code,
-  `timeout`, or none if it stopped mid-run).
+  each run with its harness, command, log path and end (`exit` with a
+  code, `timeout`, or none if it stopped mid-run).
 - A run with no recorded end may have done part of its work. Read its log
   and check the workspace for what it changed before running the node
   again.
-- When the node is seated again, its prompt lists those runs and asks the
-  worker to check them before redoing a step.
+- When the node is seated again, its prompt lists those runs and their
+  commands and asks the worker to check them before redoing a step.
 - When you start another harness headless yourself, outside a node, log the
   command before you run it and its outcome after, and check that log
   before running it again.
+
+Inside a Switch Bay run, each seat gets the run id and its own attempt id.
+Switch Bay tools a worker calls are recorded only if that worker's CLI has
+Switch Bay's MCP server in its own config; then a later seat gets the
+recorded result instead of running the call again. Other tool calls are
+not recorded by anyone.
 
 If every tool call must be logged and safe to retry, run the work where
 the host runs the tools itself, such as Switch Bay with an API provider.
