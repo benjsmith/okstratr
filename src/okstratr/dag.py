@@ -71,6 +71,20 @@ def _int_or_none(raw: Any) -> int | None:
         return None
 
 
+def _unfinished_seat(node_id: str) -> str | None:
+    """Log path (or harness) of the node's last seat if it has no recorded end."""
+    try:
+        from . import ops_audit
+
+        seats = ops_audit.seat_history(node_id)
+    except Exception:  # noqa: BLE001 — notes are best-effort
+        return None
+    if not seats or seats[-1].get("outcome"):
+        return None
+    last = seats[-1]
+    return str(last.get("log_path") or last.get("harness_id") or "unknown")
+
+
 def _pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
@@ -203,8 +217,9 @@ class Dag:
 
         A node is left running when the process seating it dies before it
         records an outcome. It is marked failed, not re-run, because the
-        seat may already have had side effects. Nodes with no recorded
-        owner are left alone.
+        seat may already have had side effects. When its last headless
+        seat has no recorded end, the notes name that seat's log. Nodes
+        with no recorded owner are left alone.
         """
         reclaimed: list[str] = []
         for n in self.nodes.values():
@@ -216,6 +231,12 @@ class Dag:
             n.state = "failed"
             n.owner_pid = None
             n.notes = f"owner process {pid} exited while running; reclaimed"
+            unfinished = _unfinished_seat(n.id)
+            if unfinished:
+                n.notes += (
+                    f"; its seat ({unfinished}) has no recorded end, so check"
+                    " its effect before running the node again"
+                )
             n.updated_at = time()
             reclaimed.append(n.id)
         if reclaimed:

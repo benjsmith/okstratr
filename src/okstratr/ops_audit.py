@@ -70,6 +70,7 @@ def append(
     harness_id: str | None = None,
     pid: int | None = None,
     rc: int | None = None,
+    outcome: str | None = None,
     note: str | None = None,
 ) -> dict[str, Any]:
     """Append one metadata-only audit record; return the sealed record."""
@@ -102,6 +103,8 @@ def append(
         body["pid"] = int(pid)
     if rc is not None:
         body["rc"] = int(rc)
+    if outcome:
+        body["outcome"] = str(outcome)[:40]
     if note:
         # Never store prompts / file contents — keep note short metadata.
         body["note"] = str(note)[:240]
@@ -143,6 +146,43 @@ def read_records(*, n: int | None = None, head: bool = False) -> list[dict[str, 
     if head:
         return out[:n]
     return out[-n:]
+
+
+def seat_history(node_id: str) -> list[dict[str, Any]]:
+    """Every headless seat started for ``node_id``, oldest first.
+
+    A seat is a harness CLI run headless (``grok``, ``claude -p``, ``codex
+    exec`` ...). okstratr cannot see the tool calls inside it, only that it
+    was started (``direct.spawn``) and how it ended (``direct.exit``). Each
+    entry has the start time, harness, log path and pid, and ``outcome``:
+    ``exit`` (with ``rc``), ``timeout``, or None when no end was recorded
+    (the seat or its owner died mid-run).
+    """
+    seats: list[dict[str, Any]] = []
+    open_by_pid: dict[int, dict[str, Any]] = {}
+    for rec in read_records():
+        if not isinstance(rec, dict) or rec.get("node_id") != node_id:
+            continue
+        op = rec.get("op")
+        pid = rec.get("pid")
+        if op == "direct.spawn":
+            seat = {
+                "ts": rec.get("ts"),
+                "harness_id": rec.get("harness_id"),
+                "log_path": rec.get("path"),
+                "argv_digest": rec.get("argv_digest"),
+                "pid": pid,
+                "outcome": None,
+                "rc": None,
+            }
+            seats.append(seat)
+            if isinstance(pid, int):
+                open_by_pid[pid] = seat
+        elif op == "direct.exit" and isinstance(pid, int) and pid in open_by_pid:
+            seat = open_by_pid.pop(pid)
+            seat["outcome"] = rec.get("outcome") or "exit"
+            seat["rc"] = rec.get("rc")
+    return seats
 
 
 def verify() -> dict[str, Any]:
