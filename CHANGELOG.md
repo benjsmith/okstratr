@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## v0.5.0 — 2026-12-15
+
+**Migration:** none. Seats logged by earlier versions have no recorded
+command, so the note lists them without one.
+
+- **The log names the command each worker was started with.** For every
+  harness okstratr can start headless (Grok, Claude Code, Codex, Pi, OMP,
+  OpenCode, Cursor), `direct.spawn` in `ops_audit.jsonl` now holds the
+  command line with the prompt replaced by `<prompt>` (or `<prompt file>`).
+  The prompt itself is still never logged. A node seated again sees each
+  earlier command in its prompt, next to how that run ended.
+- **Switch Bay run ids reach the worker, with a new attempt id per seat.**
+  When okstratr runs inside a Switch Bay run (`CSWY_RUN_ID` and
+  `CSWY_RECORD_THREAD` are set), each seat gets its own `CSWY_ATTEMPT_ID`.
+  If the worker's CLI has Switch Bay's MCP server in its own config, the
+  Switch Bay tools it calls are recorded, and a later seat of the same run
+  gets the recorded result instead of running the call again. okstratr
+  does not add that MCP server itself. Outside a Switch Bay run, stale ids
+  are no longer passed on.
+
 ## v0.4.0 — 2026-12-15
 
 **Migration:** none. Seats started before this version have no recorded

@@ -272,6 +272,29 @@ def build_argv(
     return argv
 
 
+_ARG_CAP = 200
+
+
+def display_command(
+    argv: list[str], *, prompt: str | None = None, prompt_file: str | None = None,
+) -> list[str]:
+    """argv as it is logged: the prompt becomes ``<prompt>``, the prompt
+    file ``<prompt file>``, and long arguments are shortened. The command
+    and its flags stay readable; the task text is not logged."""
+    out: list[str] = []
+    for arg in argv:
+        arg = str(arg)
+        if prompt and arg == prompt:
+            out.append("<prompt>")
+        elif prompt_file and arg == prompt_file:
+            out.append("<prompt file>")
+        elif len(arg) > _ARG_CAP:
+            out.append(f"{arg[:_ARG_CAP]}…({len(arg)} chars)")
+        else:
+            out.append(arg)
+    return out
+
+
 def list_templates() -> dict[str, list[str]]:
     return {k: list(v) for k, v in _ARGV.items()}
 
